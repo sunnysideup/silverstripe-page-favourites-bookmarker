@@ -22,14 +22,14 @@ class BookmarkRequirements
             $controller = Controller::curr();
         }
         if (Config::inst()->get(BookmarkRequirements::class, 'show_user_specific_js')) {
-            $data['userIsLoggedIn'] = Security::getCurrentUser() ? true : false;
+            $data['userIsLoggedIn'] = (bool) Security::getCurrentUser();
         }
         if ($controller->hasMethod('PageFavouritesBookmarkerMoreRequirementsData')) {
             $data += $controller->PageFavouritesBookmarkerMoreRequirementsData();
         }
         Requirements::customScript(
             "
-            window.npmPageFavouritesBookmarkerConfig = " . json_encode($data) . ";",
+            window.npmPageFavouritesBookmarkerConfig = " . json_encode($data, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) . ";",
             'npmPageFavouritesBookmarkerConfig'
         );
     }
