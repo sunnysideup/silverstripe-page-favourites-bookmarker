@@ -5,7 +5,6 @@ namespace Sunnysideup\PageFavouritesBookmarker\Control;
 use SilverStripe\Control\Controller;
 use SilverStripe\Control\Cookie;
 use SilverStripe\Control\HTTPResponse;
-use SilverStripe\Control\Session;
 use SilverStripe\Core\Config\Config;
 use SilverStripe\Security\Security;
 use Sunnysideup\PageFavouritesBookmarker\Api\CodeMaker;
@@ -21,10 +20,13 @@ class BookmarkController extends Controller
     }
 
     private static string $url_segment = 'save-my-favourites';
+
     private static string $share_redirect_url = '/';
 
     private static string $backend_cookie_name = 'pf_store_code_backend';
+
     private static string $front_end_temporary_share_cookie_name = 'pf_store_share_bookmark_list';
+
     private static array $allowed_actions = [
         'events',
         'bookmarks',
@@ -44,7 +46,7 @@ class BookmarkController extends Controller
     {
         // start list - and removing existing bookmarks
         if ($this->initSession()) {
-            if ($this->bookmarkList === null) {
+            if (!$this->bookmarkList instanceof BookmarkList) {
                 return $this->sendResponse(['status' => 'error', 'message' => 'Bookmark list not initialized'], 500);
             }
             $this->bookmarkList->Bookmarks()->removeAll();
@@ -85,7 +87,7 @@ class BookmarkController extends Controller
         $code = CodeMaker::sanitize_code($data['code'] ?? '');
         $bookmarks = $data['bookmarks'] ?? [];
         $this->initSession($code);
-        if ($this->bookmarkList) {
+        if ($this->bookmarkList instanceof BookmarkList) {
             foreach ($bookmarks as $bookmark) {
                 if (!empty($bookmark['url'])) {
                     $this->addBookmarkInner($bookmark);
@@ -94,9 +96,8 @@ class BookmarkController extends Controller
             return $this->sendResponse([
                 'bookmarks' => $this->bookmarkList->BookmarksAsArray(),
             ]);
-        } else {
-            return $this->sendResponse(['status' => 'error', 'message' => 'Bookmark list not found'], 404);
         }
+        return $this->sendResponse(['status' => 'error', 'message' => 'Bookmark list not found'], 404);
     }
 
 
@@ -107,16 +108,12 @@ class BookmarkController extends Controller
         if ($this->initSession($code)) {
             $payload = $data['payload'] ?? null;
             if (isset($data['type'])) {
-                switch ($data['type']) {
-                    case 'removed':
-                        return $this->removeBookmark($payload);
-                    case 'added':
-                        return $this->addBookmark($payload);
-                    case 'reordered':
-                        return $this->resortBookmarks($payload);
-                    default:
-                        return $this->sendResponse(['status' => 'error', 'message' => 'Unknown action'], 400);
-                }
+                return match ($data['type']) {
+                    'removed' => $this->removeBookmark($payload),
+                    'added' => $this->addBookmark($payload),
+                    'reordered' => $this->resortBookmarks($payload),
+                    default => $this->sendResponse(['status' => 'error', 'message' => 'Unknown action'], 400),
+                };
             }
             return $this->sendResponse(['status' => 'error', 'message' => 'No action specified'], 400);
         }
@@ -127,14 +124,13 @@ class BookmarkController extends Controller
     {
         if ($payload) {
             $outcome = $this->addBookmarkInner($payload);
-            if ($outcome) {
+            if ($outcome instanceof Bookmark) {
                 return $this->sendResponse();
-            } else {
-                return $this->sendResponse(
-                    ['status' => 'error', 'message' => 'Failed to add bookmark'],
-                    500
-                );
             }
+            return $this->sendResponse(
+                ['status' => 'error', 'message' => 'Failed to add bookmark'],
+                500
+            );
         }
 
         return $this->sendResponse(
@@ -235,7 +231,7 @@ class BookmarkController extends Controller
             $filter['Code'] = $codeFromFrontEnd;
         }
         $this->bookmarkList = BookmarkList::get()->filter($filter)->first();
-        if (! $this->bookmarkList) {
+        if (!$this->bookmarkList instanceof BookmarkList) {
             $this->bookmarkList = BookmarkList::create($filter);
         }
         $this->bookmarkList->write(false, false, true);
@@ -244,9 +240,7 @@ class BookmarkController extends Controller
 
     protected function sendResponse(?array $data = [], ?int $status = 200): HTTPResponse
     {
-        if (!isset($data['status'])) {
-            $data['status'] = 'success';
-        }
+        $data['status'] ??= 'success';
         $data['numberOfBookmarks'] = $this->bookmarkList->Bookmarks()->count();
         $data['shareLink'] = $this->bookmarkList->ShareLink();
         $data['code'] = $this->bookmarkList->Code;

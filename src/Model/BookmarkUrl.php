@@ -24,6 +24,7 @@ class BookmarkUrl extends DataObject
     private static $has_one = [
         'Page' => Page::class,
     ];
+
     private static $has_many = [
         'Bookmarks' => Bookmark::class,
     ];
@@ -190,7 +191,9 @@ class BookmarkUrl extends DataObject
     protected function toRelativeUrl(string $url): string
     {
         $s = trim($url);
-        if ($s === '') return '';
+        if ($s === '') {
+            return '';
+        }
 
         // absolute or protocol-relative? (e.g. https:, mailto:, //host)
         if (str_starts_with($s, '//') || preg_match('/^[a-z][a-z0-9+\-.]*:/i', $s)) {
@@ -206,7 +209,9 @@ class BookmarkUrl extends DataObject
         }
 
         // already relative → keep, but ensure leading '/' for paths
-        if ($s[0] === '/') return $s;
+        if ($s[0] === '/') {
+            return $s;
+        }
         return '/' . $s;
     }
 }

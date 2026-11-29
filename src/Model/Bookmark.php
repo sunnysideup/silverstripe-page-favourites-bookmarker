@@ -2,8 +2,6 @@
 
 namespace Sunnysideup\PageFavouritesBookmarker\Model;
 
-use Page;
-use SilverStripe\CMS\Model\SiteTree;
 use SilverStripe\ORM\DataObject;
 
 class Bookmark extends DataObject
@@ -40,11 +38,12 @@ class Bookmark extends DataObject
     public static function create_bookmark(int $listID, array $vars): ?Bookmark
     {
         $bookmarkUrl = BookmarkUrl::find_or_make_bookmark_url($vars);
-        if (!$bookmarkUrl) {
+        if (!$bookmarkUrl instanceof BookmarkUrl) {
             return null;
         }
         return self::create_bookmark_from_existing($listID, $bookmarkUrl);
     }
+
     public static function create_bookmark_from_existing(int $listID, BookmarkUrl $bookmarkUrl): ?Bookmark
     {
         if (! $bookmarkUrl->exists()) {

@@ -2,7 +2,6 @@
 
 namespace Sunnysideup\PageFavouritesBookmarker\Model;
 
-use Page;
 use SilverStripe\Forms\ReadonlyField;
 use SilverStripe\ORM\DataObject;
 use SilverStripe\ORM\FieldType\DBHTMLText;
@@ -14,9 +13,11 @@ use Sunnysideup\PageFavouritesBookmarker\Control\BookmarkController;
 class BookmarkList extends DataObject
 {
     private static $table_name = 'BookmarkList';
+
     private static $db = [
         'Code' => 'Varchar(12)',
     ];
+
     private static $casting = [
         'Title' => 'Varchar',
     ];
@@ -64,7 +65,7 @@ class BookmarkList extends DataObject
 
     public function addManyByBookmarkUrlIds($array): void
     {
-        $ids = array_filter($array, 'is_numeric');
+        $ids = array_filter($array, is_numeric(...));
         foreach ($ids as $id) {
             $bookmarkUrl = BookmarkUrl::get()->byID(intval($id));
             if ($bookmarkUrl) {
