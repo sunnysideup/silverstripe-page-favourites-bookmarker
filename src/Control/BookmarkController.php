@@ -102,9 +102,8 @@ class BookmarkController extends Controller
             return $this->sendResponse([
                 'bookmarks' => $this->bookmarkList->BookmarksAsArray(),
             ]);
-        } else {
-            return $this->sendResponse(['status' => 'error', 'message' => 'Bookmark list not found'], 404);
         }
+        return $this->sendResponse(['status' => 'error', 'message' => 'Bookmark list not found'], 404);
     }
 
 
@@ -135,12 +134,11 @@ class BookmarkController extends Controller
             $outcome = $this->addBookmarkInner($payload);
             if ($outcome instanceof Bookmark) {
                 return $this->sendResponse();
-            } else {
-                return $this->sendResponse(
-                    ['status' => 'error', 'message' => 'Failed to add bookmark'],
-                    500
-                );
             }
+            return $this->sendResponse(
+                ['status' => 'error', 'message' => 'Failed to add bookmark'],
+                500
+            );
         }
 
         return $this->sendResponse(
@@ -246,7 +244,7 @@ class BookmarkController extends Controller
         }
 
         $this->bookmarkList = BookmarkList::get()->filter($filter)->first();
-        if (! $this->bookmarkList) {
+        if (!$this->bookmarkList instanceof BookmarkList) {
             $this->bookmarkList = BookmarkList::create($filter);
         }
 
@@ -256,9 +254,7 @@ class BookmarkController extends Controller
 
     protected function sendResponse(?array $data = [], ?int $status = 200): HTTPResponse
     {
-        if (!isset($data['status'])) {
-            $data['status'] = 'success';
-        }
+        $data['status'] ??= 'success';
 
         $data['numberOfBookmarks'] = $this->bookmarkList->Bookmarks()->count();
         $data['shareLink'] = $this->bookmarkList->ShareLink();

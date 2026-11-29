@@ -18,7 +18,7 @@ class BookmarkRequirements
 
     public static function require_page_specific_js(?Controller $controller = null, ?array $data = []): void
     {
-        if (!$controller) {
+        if (!$controller instanceof Controller) {
             $controller = Controller::curr();
         }
         if (Config::inst()->get(BookmarkRequirements::class, 'show_user_specific_js')) {
