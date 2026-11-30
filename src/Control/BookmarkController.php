@@ -152,10 +152,10 @@ class BookmarkController extends Controller
         if ($payload) {
             return $this->bookmarkList->addByVars(
                 [
-                    'URL' => trim((string) $payload['url'] ?? ''),
-                    'Title' => trim((string) $payload['title'] ?? ''),
-                    'ImageLink' => trim((string) $payload['imagelink'] ?? ''),
-                    'Description' => trim((string) $payload['description'] ?? '')
+                    'URL' => trim((string) ($payload['url'] ?? '')),
+                    'Title' => trim((string) ($payload['title'] ?? '')),
+                    'ImageLink' => trim((string) ($payload['imagelink'] ?? '')),
+                    'Description' => trim((string) ($payload['description'] ?? ''))
                 ]
             );
         }
@@ -165,7 +165,7 @@ class BookmarkController extends Controller
 
     protected function removeBookmark(?array $payload = null)
     {
-        if ($payload) {
+        if ($payload && is_string($payload['url'] ?? null)) {
             $this->bookmarkList->removeByUrl($payload['url']);
             return $this->sendResponse();
         }
@@ -272,6 +272,8 @@ class BookmarkController extends Controller
             return [];
         }
 
-        return json_decode($jsonString, true);
+        $decoded = json_decode($jsonString, true);
+
+        return is_array($decoded) ? $decoded : [];
     }
 }
