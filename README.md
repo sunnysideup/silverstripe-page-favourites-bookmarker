@@ -8,11 +8,11 @@
 [![License](https://poser.pugx.org/sunnysideup/page-favourites-bookmarker/license)](https://packagist.org/packages/sunnysideup/page-favourites-bookmarker)
 [![Monthly Downloads](https://poser.pugx.org/sunnysideup/page-favourites-bookmarker/d/monthly)](https://packagist.org/packages/sunnysideup/page-favourites-bookmarker)
 
-## Documentation
+## TL;DR
 
--   [Developer Docs](docs/en/INDEX.md)
--   [User Guide](docs/en/userguide.md)
--   [API Docs](http://docs.ssmods.com/sunnysideup/page-favourites-bookmarker/classes.xhtml)
+### This works with the front-end solution here
+
+([@sunnysideup/npm-page-favourites-bookmarker](https://www.npmjs.com/package/@sunnysideup/npm-page-favourites-bookmarker))
 
 ## Requirements
 
