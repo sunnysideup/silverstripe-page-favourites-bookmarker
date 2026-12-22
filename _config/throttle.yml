@@ -1,0 +1,8 @@
+---
+Name: page-favourites-bookmarker-throttle
+---
+SilverStripe\Core\Injector\Injector:
+  Psr\SimpleCache\CacheInterface.pageFavouritesNewLists:
+    factory: SilverStripe\Core\Cache\CacheFactory
+    constructor:
+      namespace: 'pageFavouritesNewLists'

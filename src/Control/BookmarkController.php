@@ -2,11 +2,13 @@
 
 namespace Sunnysideup\PageFavouritesBookmarker\Control;
 
+use Psr\SimpleCache\CacheInterface;
 use SilverStripe\Control\Controller;
 use SilverStripe\Control\Cookie;
 use SilverStripe\Control\HTTPResponse;
 use SilverStripe\Control\Session;
 use SilverStripe\Core\Config\Config;
+use SilverStripe\Core\Injector\Injector;
 use SilverStripe\Security\Security;
 use Sunnysideup\PageFavouritesBookmarker\Api\CodeMaker;
 use Sunnysideup\PageFavouritesBookmarker\Model\Bookmark;
@@ -25,6 +27,25 @@ class BookmarkController extends Controller
 
     private static string $backend_cookie_name = 'pf_store_code_backend';
     private static string $front_end_temporary_share_cookie_name = 'pf_store_share_bookmark_list';
+    /**
+     * The most bookmarks one list can hold.
+     */
+    private static int $max_bookmarks_per_list = 500;
+
+    /**
+     * The biggest request body (JSON) that is read, in bytes.
+     */
+    private static int $max_request_body_bytes = 200000;
+
+    /**
+     * The most new lists one visitor (IP address) can start in `new_lists_window_in_seconds`. 0 = no limit.
+     * Behind a CDN or proxy, add an extension with `updateVisitorIp` so that this is the real visitor IP,
+     * otherwise all visitors share one address.
+     */
+    private static int $max_new_lists_per_window = 0;
+
+    private static int $new_lists_window_in_seconds = 3600;
+
     private static array $allowed_actions = [
         'events',
         'bookmarks',
@@ -40,22 +61,24 @@ class BookmarkController extends Controller
         parent::init();
     }
 
+    /**
+     * Opens a shared list. A visitor who already has favourites keeps them: a link can not replace them.
+     */
     public function share($request = null)
     {
-        // start list - and removing existing bookmarks
+        $items = (string) $request->param('ID');
+        if ($items === '') {
+            return $this->httpError(404, 'No items provided');
+        }
+
         if ($this->initSession()) {
             if ($this->bookmarkList === null) {
                 return $this->sendResponse(['status' => 'error', 'message' => 'Bookmark list not initialized'], 500);
             }
-            $this->bookmarkList->Bookmarks()->removeAll();
-
-            // get items and the new ones
-            $items = $request->param('ID');
-            if (!$items) {
-                return $this->httpError(404, 'No items provided');
+            if ($this->bookmarkList->Bookmarks()->count() === 0) {
+                $array = array_slice(explode(',', $items), 0, $this->maxBookmarksPerList());
+                $this->bookmarkList->addManyByBookmarkUrlIds($array);
             }
-            $array = explode(',', $items);
-            $this->bookmarkList->addManyByBookmarkUrlIds($array);
             $data = [];
             $data['code'] = $this->bookmarkList->Code;
             $data['numberOfBookmarks'] = $this->bookmarkList->Bookmarks()->count();
@@ -81,13 +104,18 @@ class BookmarkController extends Controller
 
     public function bookmarks($request = null)
     {
+        if ($this->isCrossSiteRequest()) {
+            return $this->httpError(403, 'Cross-site requests are not allowed');
+        }
         $data = $this->getRequestJson();
-        $code = CodeMaker::sanitize_code($data['code'] ?? '');
-        $bookmarks = $data['bookmarks'] ?? [];
-        $this->initSession($code);
+        $code = $this->getCodeFromData($data);
+        $bookmarks = is_array($data['bookmarks'] ?? null) ? array_slice($data['bookmarks'], 0, $this->maxBookmarksPerList()) : [];
+        if (! $this->initSession($code)) {
+            return $this->httpError(429, 'Too many new lists. Please try again later.');
+        }
         if ($this->bookmarkList) {
             foreach ($bookmarks as $bookmark) {
-                if (!empty($bookmark['url'])) {
+                if (is_array($bookmark) && ! empty($bookmark['url'])) {
                     $this->addBookmarkInner($bookmark);
                 }
             }
@@ -102,11 +130,17 @@ class BookmarkController extends Controller
 
     public function events()
     {
+        if ($this->isCrossSiteRequest()) {
+            return $this->httpError(403, 'Cross-site requests are not allowed');
+        }
         $data = $this->getRequestJson();
-        $code = CodeMaker::sanitize_code($data['code'] ?? '');
-        if ($this->initSession($code)) {
-            $payload = $data['payload'] ?? null;
-            if (isset($data['type'])) {
+        $code = $this->getCodeFromData($data);
+        if (! $this->initSession($code)) {
+            return $this->httpError(429, 'Too many new lists. Please try again later.');
+        }
+        if ($this->bookmarkList && $this->bookmarkList->exists()) {
+            $payload = is_array($data['payload'] ?? null) ? $data['payload'] : null;
+            if (isset($data['type']) && is_string($data['type'])) {
                 switch ($data['type']) {
                     case 'removed':
                         return $this->removeBookmark($payload);
@@ -120,7 +154,7 @@ class BookmarkController extends Controller
             }
             return $this->sendResponse(['status' => 'error', 'message' => 'No action specified'], 400);
         }
-        return $this->sendResponse(['status' => 'error', 'message' => 'Session initialization failed'], 500);
+        return $this->httpError(500, 'Session initialization failed');
     }
 
     protected function addBookmark(?array $payload = null)
@@ -132,7 +166,7 @@ class BookmarkController extends Controller
             } else {
                 return $this->sendResponse(
                     ['status' => 'error', 'message' => 'Failed to add bookmark'],
-                    500
+                    400
                 );
             }
         }
@@ -145,13 +179,17 @@ class BookmarkController extends Controller
 
     protected function addBookmarkInner(?array $payload = null): Bookmark|null
     {
-        if ($payload) {
+        if ($payload && $this->bookmarkList->Bookmarks()->count() < $this->maxBookmarksPerList()) {
+            $url = $this->getPayloadString($payload, 'url', 755);
+            if ($url === '') {
+                return null;
+            }
             return $this->bookmarkList->addByVars(
                 [
-                    'URL' => trim((string) $payload['url'] ?? ''),
-                    'Title' => trim((string) $payload['title'] ?? ''),
-                    'ImageLink' => trim((string) $payload['imagelink'] ?? ''),
-                    'Description' => trim((string) $payload['description'] ?? '')
+                    'URL' => $url,
+                    'Title' => $this->getPayloadString($payload, 'title', 255),
+                    'ImageLink' => $this->getPayloadString($payload, 'imagelink', 755),
+                    'Description' => $this->getPayloadString($payload, 'description', 1000),
                 ]
             );
         }
@@ -161,7 +199,7 @@ class BookmarkController extends Controller
     protected function removeBookmark(?array $payload = null)
     {
         if ($payload) {
-            $this->bookmarkList->removeByUrl($payload['url']);
+            $this->bookmarkList->removeByUrl($this->getPayloadString($payload, 'url', 755));
             return $this->sendResponse();
         }
 
@@ -170,8 +208,8 @@ class BookmarkController extends Controller
 
     protected function resortBookmarks(?array $payload = null)
     {
-        $from = $payload['from'] ?? -1;
-        $to = $payload['to'] ?? -1;
+        $from = isset($payload['from']) && is_numeric($payload['from']) ? (int) $payload['from'] : -1;
+        $to = isset($payload['to']) && is_numeric($payload['to']) ? (int) $payload['to'] : -1;
         if ($from >= 0 && $to >= 0 && $from !== $to) {
             $fromObj = $this->bookmarkList->Bookmarks()->limit(1, $from)->first();
             $toObj = $this->bookmarkList->Bookmarks()->limit(1, $to)->first();
@@ -236,6 +274,9 @@ class BookmarkController extends Controller
         }
         $this->bookmarkList = BookmarkList::get()->filter($filter)->first();
         if (! $this->bookmarkList) {
+            if ($this->isNewListThrottled()) {
+                return false;
+            }
             $this->bookmarkList = BookmarkList::create($filter);
         }
         $this->bookmarkList->write(false, false, true);
@@ -259,9 +300,79 @@ class BookmarkController extends Controller
     protected function getRequestJson(): array
     {
         $jsonString = $this->getRequest()->getBody();
-        if (empty($jsonString)) {
+        if (empty($jsonString) || strlen($jsonString) > (int) $this->config()->get('max_request_body_bytes')) {
             return [];
         }
-        return json_decode($jsonString, true);
+        $data = json_decode($jsonString, true);
+
+        return is_array($data) ? $data : [];
+    }
+
+    protected function getCodeFromData(array $data): string
+    {
+        return is_string($data['code'] ?? null) ? CodeMaker::sanitize_code($data['code']) : '';
+    }
+
+    protected function getPayloadString(array $payload, string $key, int $maxLength): string
+    {
+        $value = $payload[$key] ?? '';
+
+        return is_string($value) ? mb_substr(trim($value), 0, $maxLength) : '';
+    }
+
+    protected function maxBookmarksPerList(): int
+    {
+        return max(1, (int) $this->config()->get('max_bookmarks_per_list'));
+    }
+
+    /**
+     * Browsers say where a request comes from. A page on another site must not change someone's favourites.
+     */
+    protected function isCrossSiteRequest(): bool
+    {
+        return 'cross-site' === strtolower((string) $this->getRequest()->getHeader('Sec-Fetch-Site'));
+    }
+
+    /**
+     * Counts a new list for the visitor IP, returns true when the visitor has started too many.
+     * Fails open if there is no IP or the cache is not available.
+     */
+    protected function isNewListThrottled(): bool
+    {
+        $max = (int) $this->config()->get('max_new_lists_per_window');
+        $ip = $this->getVisitorIp();
+        if ($max < 1 || $ip === '') {
+            return false;
+        }
+
+        $window = max(1, (int) $this->config()->get('new_lists_window_in_seconds'));
+        $key = 'newlists' . md5(strtolower($ip));
+        try {
+            $cache = Injector::inst()->get(CacheInterface::class . '.pageFavouritesNewLists');
+            $data = $cache->get($key);
+            if (! is_array($data) || ! isset($data['count'], $data['start']) || (time() - (int) $data['start']) >= $window) {
+                $data = ['count' => 0, 'start' => time()];
+            }
+            if ((int) $data['count'] >= $max) {
+                return true;
+            }
+            ++$data['count'];
+            $cache->set($key, $data, max(1, $window - (time() - (int) $data['start'])));
+        } catch (\Throwable $throwable) {
+            return false;
+        }
+
+        return false;
+    }
+
+    /**
+     * Extensions can change this with `updateVisitorIp(&$ip)`, e.g. to use the real IP behind a CDN.
+     */
+    protected function getVisitorIp(): string
+    {
+        $ip = (string) $this->getRequest()->getIP();
+        $this->extend('updateVisitorIp', $ip);
+
+        return $ip;
     }
 }
